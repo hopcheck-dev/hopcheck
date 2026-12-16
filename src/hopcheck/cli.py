@@ -5,6 +5,7 @@ from pathlib import Path
 import yaml
 from . import __version__
 from .judge import Judge
+from .html import render_html
 from .runner import load_dataset, load_adapter, load_graph, run, gate
 from .report import print_table, junit_xml
 
@@ -38,6 +39,15 @@ max_regression: 0.02
 workers: 8
 """
 
+def _load_json(path: str):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+def _write_html(path: str, report, baseline, thresholds, problems):
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(render_html(report, baseline, thresholds, problems), encoding="utf-8")
+    print(f"html report: {p}")
+
 def main():
     # Windows-safe output: never crash on ✗/— when stdout is redirected
     for stream in (sys.stdout, sys.stderr):
@@ -54,11 +64,18 @@ def main():
     r.add_argument("--baseline", help="baseline.json from a previous promoted run")
     r.add_argument("--out", default="hopcheck-reports")
     r.add_argument("--junit", help="write JUnit XML to this path")
+    r.add_argument("--html", nargs="?", const="hopcheck-reports/report.html", default=None,
+                   help="write single-file HTML report (optional path; default hopcheck-reports/report.html)")
     r.add_argument("--judge", action="store_true")
     r.add_argument("--no-judge", action="store_true")
     p = sub.add_parser("promote", help="promote a run report to baseline")
     p.add_argument("--report", required=True)
     p.add_argument("--to", default="baseline.json")
+    rp = sub.add_parser("report", help="render HTML from an existing run report (no re-run)")
+    rp.add_argument("--report", default="hopcheck-reports/latest.json")
+    rp.add_argument("--out", default="hopcheck-reports/report.html")
+    rp.add_argument("--baseline")
+    rp.add_argument("--config", default="hopcheck.yaml")
     args = ap.parse_args()
 
     if args.cmd == "init":
@@ -75,7 +92,7 @@ def main():
 
     if args.cmd == "promote":
         try:
-            report = json.loads(Path(args.report).read_text(encoding="utf-8"))
+            report = _load_json(args.report)
         except (OSError, json.JSONDecodeError) as e:
             print(f"cannot read report: {e}", file=sys.stderr)
             sys.exit(2)
@@ -85,6 +102,27 @@ def main():
             sys.exit(2)
         Path(args.to).write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(f"promoted {args.report} -> {args.to}")
+        return
+
+    if args.cmd == "report":
+        try:
+            report = _load_json(args.report)
+            cfg = (yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+                   if Path(args.config).exists() else {}) or {}
+        except (OSError, json.JSONDecodeError, yaml.YAMLError) as e:
+            print(f"cannot render: {e}", file=sys.stderr)
+            sys.exit(2)
+        baseline = None
+        if args.baseline:
+            try:
+                baseline = _load_json(args.baseline)
+            except (OSError, json.JSONDecodeError) as e:
+                print(f"cannot read baseline: {e}", file=sys.stderr)
+                sys.exit(2)
+        thresholds = cfg.get("thresholds", {})
+        problems = gate(report, baseline, thresholds,
+                        cfg.get("max_regression", 0.02), cfg.get("max_errors", 0))
+        _write_html(args.out, report, baseline, thresholds, problems)
         return
 
     try:
@@ -124,7 +162,7 @@ def main():
             print(f"baseline not found: {bpath} — run 'hopcheck promote' first", file=sys.stderr)
             sys.exit(2)
         try:
-            baseline = json.loads(bpath.read_text(encoding="utf-8"))
+            baseline = _load_json(args.baseline)
         except json.JSONDecodeError:
             print(f"baseline is not valid JSON: {bpath} — regenerate with 'hopcheck promote'",
                   file=sys.stderr)
@@ -136,6 +174,8 @@ def main():
 
     problems = gate(report, baseline, cfg.get("thresholds", {}),
                     cfg.get("max_regression", 0.02), cfg.get("max_errors", 0))
+    if args.html:
+        _write_html(args.html, report, baseline, cfg.get("thresholds", {}), problems)
     print_table(report, baseline, problems)
     sys.exit(1 if problems else 0)
 

@@ -164,7 +164,8 @@ def eval_case(case: GoldCase, call, judge: Judge | None, graph: set | None) -> C
     try:
         out = coerce(call(case.question))
     except Exception as e:
-        return CaseResult(case.id, case.tags, {}, error=f"{type(e).__name__}: {e}")
+        return CaseResult(case.id, case.tags, {}, error=f"{type(e).__name__}: {e}",
+                          question=case.question)
     scores, details = {}, {}
     for res in (citation_validity(case, out), path_metrics(case, out),
                 entity_resolution(case, out), citation_truth(case, out, graph)):
@@ -173,7 +174,8 @@ def eval_case(case: GoldCase, call, judge: Judge | None, graph: set | None) -> C
     if judge:
         s, d = judge.score(case, out)
         scores.update(s); details.update(d)
-    return CaseResult(case.id, case.tags, scores, details)
+    return CaseResult(case.id, case.tags, scores, details,
+                      question=case.question, answer=out.answer)
 
 def _mean(xs):
     return sum(xs) / len(xs) if xs else None

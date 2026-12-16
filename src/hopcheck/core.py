@@ -34,6 +34,8 @@ class CaseResult:
     scores: dict[str, float]
     details: dict = field(default_factory=dict)
     error: str | None = None
+    question: str = ""
+    answer: str = ""
 
 # ---- deterministic metrics: each returns (scores, details) or None if N/A ----
 
@@ -52,17 +54,26 @@ def citation_validity(case: GoldCase, out: SystemOutput):
 
 def path_metrics(case: GoldCase, out: SystemOutput):
     """Multi-hop coverage: per gold evidence path, fraction of its triples
-    present in the retrieved subgraph. path_complete = at least one full chain."""
+    present in the retrieved subgraph. path_complete = at least one full chain.
+    path_details carries per-hop retrieved/cited status for the HTML report."""
     if not case.gold_paths:
         return None
     retrieved = {norm_triple(t) for t in out.retrieved_triples}
-    coverage = []
+    cited = {norm_triple(t) for t in out.cited_triples}
+    coverage, path_details = [], []
     for path in case.gold_paths:
         p = [norm_triple(t) for t in path]
-        coverage.append(sum(t in retrieved for t in p) / len(p))
+        hits = sum(t in retrieved for t in p)
+        coverage.append(hits / len(p))
+        path_details.append({
+            "triples": [list(t) for t in path],
+            "retrieved": [t in retrieved for t in p],
+            "cited": [t in cited for t in p],
+            "coverage": hits / len(p),
+        })
     return ({"path_support": sum(coverage) / len(coverage),
              "path_complete": float(any(c == 1.0 for c in coverage))},
-            {"per_path_coverage": coverage})
+            {"per_path_coverage": coverage, "path_details": path_details})
 
 def entity_resolution(case: GoldCase, out: SystemOutput):
     """Recall of gold entities among canonical IDs the system resolved to.
