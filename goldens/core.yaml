@@ -1,0 +1,9 @@
+- id: demo-3hop
+  question: "Which team approves spend for suppliers owned by Acme Holdings?"
+  gold_answer: "The central finance team."
+  gold_entities: [acme_holdings, finance_team]
+  gold_paths:
+    - [[acme_holdings, owns, acme_services],
+       [acme_services, contracted_by, dept_x],
+       [dept_x, approvals_by, finance_team]]
+  tags: [multi-hop]

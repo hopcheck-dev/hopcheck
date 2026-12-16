@@ -1,0 +1,19 @@
+dataset: goldens/core.yaml
+adapter: {python: "hopcheck_adapter:system"}
+# adapter: {http: "http://localhost:8000/rag", timeout: 120}
+# graph: graph_export.jsonl        # optional [["s","p","o"],...] per line → enables citation_truth
+
+judge:
+  enabled: false                   # deterministic metrics gate CI for free
+  model: gpt-4o-mini
+  base_url: "https://api.openai.com/v1"   # vLLM/Ollama: http://localhost:11434/v1
+  api_key_env: OPENAI_API_KEY
+
+thresholds:
+  path_support: 0.85
+  path_complete: 0.70
+  citation_validity: 0.95
+  entity_resolution: 0.90
+max_regression: 0.02               # max allowed drop vs baseline, per metric
+max_errors: 0
+workers: 8

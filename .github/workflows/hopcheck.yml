@@ -1,0 +1,14 @@
+name: hopcheck
+on: [pull_request]
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: pip install -e .          # in your application repo: pip install hopcheck
+      - run: hopcheck run --baseline baseline.json --junit hopcheck.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: hopcheck-report, path: hopcheck-reports/}

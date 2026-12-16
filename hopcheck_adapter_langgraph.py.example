@@ -1,0 +1,10 @@
+from myproj.rag import graph_app  # your compiled LangGraph app
+
+def system(question: str) -> dict:
+    state = graph_app.invoke({"question": question})
+    return {
+        "answer": state["answer"],
+        "cited_triples": state.get("citations", []),        # [(s,p,o), ...]
+        "retrieved_triples": state.get("subgraph", []),     # what the retriever pulled
+        "resolved_entities": state.get("entity_links", {}), # mention -> canonical node id
+    }
