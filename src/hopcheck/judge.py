@@ -4,9 +4,11 @@ import json, os, re, urllib.request
 from .core import GoldCase, SystemOutput
 
 FAITH_SYS = (
-    "You are a strict grounding auditor. Given evidence triples (subject, predicate, object) "
-    "and an answer, identify every factual claim in the answer and decide whether it is supported "
-    "by the triples, including by chaining them. Respond ONLY with JSON: "
+    "You are a strict grounding auditor. You receive a question, evidence triples "
+    "(subject, predicate, object), and an answer. The answer claims to satisfy the question; "
+    "a short-phrase answer claims that it is the entity the question asks for. Identify every "
+    "factual claim the answer makes and decide whether each is supported by the triples, "
+    "including by chaining them. Respond ONLY with JSON: "
     '{"score": <float 0-1, supported claims / total claims>, "unsupported_claims": [<string>...]}. '
     "If the answer makes no factual claims, score 1.0."
 )
@@ -32,21 +34,35 @@ class Judge:
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             content = json.loads(r.read())["choices"][0]["message"]["content"]
         m = re.search(r"\{.*\}", content, re.S)
-        return json.loads(m.group(0)) if m else {}
+        if not m:
+            raise ValueError(f"no JSON in judge response: {content[:200]!r}")
+        return json.loads(m.group(0))
+
+    @staticmethod
+    def _clamp(x) -> float:
+        return max(0.0, min(1.0, float(x)))
 
     def score(self, case: GoldCase, out: SystemOutput):
         scores, details = {}, {}
         triples = out.cited_triples or out.retrieved_triples[:60]
-        try:
-            if triples:
+        if triples:
+            try:
                 ev = "\n".join(f"({s}, {p}, {o})" for s, p, o in triples[:80])
-                r = self._chat(FAITH_SYS, f"EVIDENCE:\n{ev}\n\nANSWER:\n{out.answer}")
-                scores["faithfulness"] = float(r.get("score", 0.0))
+                r = self._chat(FAITH_SYS,
+                               f"QUESTION:\n{case.question}\n\nEVIDENCE:\n{ev}\n\nANSWER:\n{out.answer}")
+                if "score" not in r:
+                    raise ValueError(f"judge JSON missing 'score': {r}")
+                scores["faithfulness"] = self._clamp(r["score"])
                 details["unsupported_claims"] = r.get("unsupported_claims", [])
-            if case.gold_answer:
+            except Exception as e:
+                details["faithfulness_error"] = f"{type(e).__name__}: {e}"
+        if case.gold_answer:
+            try:
                 r = self._chat(CORRECT_SYS, f"REFERENCE:\n{case.gold_answer}\n\nANSWER:\n{out.answer}")
-                scores["answer_correctness"] = float(r.get("score", 0.0))
+                if "score" not in r:
+                    raise ValueError(f"judge JSON missing 'score': {r}")
+                scores["answer_correctness"] = self._clamp(r["score"])
                 details["correctness_reason"] = r.get("reason", "")
-        except Exception as e:  # judge outage must not crash CI; deterministic metrics still gate
-            details["judge_error"] = f"{type(e).__name__}: {e}"
+            except Exception as e:
+                details["answer_correctness_error"] = f"{type(e).__name__}: {e}"
         return scores, details

@@ -1,19 +1,22 @@
 dataset: goldens/core.yaml
 adapter: {python: "hopcheck_adapter:system"}
-# adapter: {http: "http://localhost:8000/rag", timeout: 120}
-# graph: graph_export.jsonl        # optional [["s","p","o"],...] per line → enables citation_truth
+
+graph: {networkx: "networkx_graph:GRAPH", predicate_attr: predicate}
 
 judge:
-  enabled: false                   # deterministic metrics gate CI for free
-  model: gpt-4o-mini
-  base_url: "https://api.openai.com/v1"   # vLLM/Ollama: http://localhost:11434/v1
-  api_key_env: OPENAI_API_KEY
+  enabled: true
+  model: qwen2.5:7b                      # must match `ollama list` exactly
+  base_url: "http://localhost:11434/v1"
+  timeout: 120                           # local inference is slower than an API
+  # api_key_env: not needed — Ollama ignores auth
 
 thresholds:
   path_support: 0.85
   path_complete: 0.70
   citation_validity: 0.95
+  citation_truth: 0.95
   entity_resolution: 0.90
-max_regression: 0.02               # max allowed drop vs baseline, per metric
+  # add faithfulness / answer_correctness thresholds after you've seen a few runs
+max_regression: 0.02
 max_errors: 0
-workers: 8
+workers: 2                               # don't fire 8 concurrent cases at one local model

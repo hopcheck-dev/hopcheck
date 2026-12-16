@@ -29,6 +29,11 @@ def load_dataset(path: str) -> list[GoldCase]:
             aliases=r.get("aliases", {}), tags=r.get("tags", [])))
     return cases
 
+def _ensure_cwd_on_path():
+    cwd = str(Path.cwd())          # console scripts don't put CWD on sys.path
+    if cwd not in sys.path:
+        sys.path.insert(0, cwd)
+
 def load_adapter(cfg: dict):
     a = cfg["adapter"]
     if "http" in a:
@@ -39,16 +44,27 @@ def load_adapter(cfg: dict):
                 return json.loads(r.read())
         return call
     mod, attr = a["python"].split(":")
-    cwd = str(Path.cwd())          # console scripts don't put CWD on sys.path
-    if cwd not in sys.path:
-        sys.path.insert(0, cwd)
+    _ensure_cwd_on_path()
     return getattr(importlib.import_module(mod), attr)
 
-def load_graph(path: str | None) -> set | None:
-    if not path:
-        return None
+# ---- ground-truth graph sources for citation_truth ----
+
+def _require_networkx():
+    try:
+        import networkx as nx
+    except ImportError as e:
+        raise ImportError("this graph source requires networkx — install it in your env "
+                          "(uv pip install networkx / pip install networkx)") from e
+    return nx
+
+def _warn_skipped(skipped: int, attr: str):
+    if skipped:
+        print(f"hopcheck: {skipped} graph edge(s) skipped — no '{attr}' attribute "
+              f"(set graph.predicate_attr to match your schema)", file=sys.stderr)
+
+def _jsonl_triples(path: Path) -> set:
     graph = set()
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         t = json.loads(line)
@@ -56,6 +72,76 @@ def load_graph(path: str | None) -> set | None:
             raise ValueError(f"graph export line must be a 3-element list: {t!r}")
         graph.add(norm_triple(t))
     return graph
+
+def _node_link_triples(path: Path, attr: str) -> set:
+    """NetworkX node-link JSON — parsed with stdlib, no networkx import needed.
+    Handles both the modern 'edges' key and the legacy 'links' key."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    edges = data.get("edges", data.get("links", []))
+    directed = data.get("directed", True)
+    triples, skipped = set(), 0
+    for e in edges:
+        p = e.get(attr)
+        if p is None and isinstance(e.get("key"), str):
+            p = e["key"]
+        if p is None:
+            skipped += 1
+            continue
+        triples.add(norm_triple((e["source"], p, e["target"])))
+        if not directed:
+            triples.add(norm_triple((e["target"], p, e["source"])))
+    _warn_skipped(skipped, attr)
+    return triples
+
+def _nx_triples(G, attr: str) -> set:
+    triples, skipped = set(), 0
+    directed = G.is_directed()
+    if G.is_multigraph():
+        it = ((u, v, data.get(attr, k if isinstance(k, str) else None))
+              for u, v, k, data in G.edges(keys=True, data=True))
+    else:
+        it = ((u, v, data.get(attr)) for u, v, data in G.edges(data=True))
+    for u, v, p in it:
+        if p is None:
+            skipped += 1
+            continue
+        triples.add(norm_triple((u, p, v)))
+        if not directed:
+            triples.add(norm_triple((v, p, u)))
+    _warn_skipped(skipped, attr)
+    return triples
+
+def load_graph(spec) -> set | None:
+    """Ground-truth graph for citation_truth. Accepted forms:
+      "triples.jsonl"             — one ["s","p","o"] per line (stdlib only)
+      {node_link: "graph.json"}   — NetworkX node-link JSON (stdlib only)
+      {graphml: "graph.graphml"}  — GraphML file (requires networkx)
+      {networkx: "pkg.mod:attr"}  — graph object or zero-arg factory (requires networkx)
+    Dict forms accept predicate_attr (default "predicate").
+    """
+    if not spec:
+        return None
+    if isinstance(spec, str):
+        return _jsonl_triples(Path(spec))
+    if not isinstance(spec, dict):
+        raise ValueError(f"graph must be a path or a mapping, got {type(spec).__name__}")
+    attr = spec.get("predicate_attr", "predicate")
+    if "node_link" in spec:
+        return _node_link_triples(Path(spec["node_link"]), attr)
+    if "graphml" in spec:
+        nx = _require_networkx()
+        return _nx_triples(nx.read_graphml(spec["graphml"]), attr)
+    if "networkx" in spec:
+        _require_networkx()
+        mod, name = spec["networkx"].split(":")
+        _ensure_cwd_on_path()
+        obj = getattr(importlib.import_module(mod), name)
+        if callable(obj):
+            obj = obj()
+        if not hasattr(obj, "edges") or not hasattr(obj, "is_directed"):
+            raise ValueError(f"{spec['networkx']} did not resolve to a NetworkX graph")
+        return _nx_triples(obj, attr)
+    raise ValueError(f"graph mapping needs one of: node_link, graphml, networkx — got {list(spec)}")
 
 def _triples(xs) -> list:
     out = []

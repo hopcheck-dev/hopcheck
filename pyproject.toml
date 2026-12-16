@@ -1,6 +1,6 @@
 [project]
 name = "hopcheck"
-version = "0.1.0"
+version = "0.1.1"
 description = "Graph-native regression testing for GraphRAG: citation validity, multi-hop path coverage, entity resolution."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -35,3 +35,8 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[dependency-groups]
+dev = [
+    "networkx>=3.4.2",
+]
