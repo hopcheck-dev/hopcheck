@@ -1,14 +1,42 @@
 name: hopcheck
-on: [pull_request]
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hopcheck-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   evals:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: "3.11"}
-      - run: pip install -e .          # in your application repo: pip install hopcheck
-      - run: hopcheck run --baseline baseline.json --junit hopcheck.xml
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      # Python (from .python-version) + hopcheck editable + dev deps (networkx
+      # for the live-graph source), exactly per uv.lock.
+      # In your APPLICATION repo, use `pip install hopcheck` instead of uv sync.
+      - run: uv sync --frozen
+
+      # Deterministic gate — no judge on the runner (no Ollama there).
+      # Semantic checks run locally/nightly against Ollama.
+      - run: uv run hopcheck run --baseline baseline.json --no-judge --junit hopcheck.xml
+
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: hopcheck-report, path: hopcheck-reports/}
+        with:
+          name: hopcheck-report
+          path: |
+            hopcheck-reports/
+            hopcheck.xml
