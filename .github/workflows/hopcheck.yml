@@ -24,13 +24,11 @@ jobs:
         with:
           enable-cache: true
 
-      # Python (from .python-version) + hopcheck editable + dev deps (networkx
-      # for the live-graph source), exactly per uv.lock.
-      # In your APPLICATION repo, use `pip install hopcheck` instead of uv sync.
+      # Python (from .python-version) + hopcheck editable + dev deps (networkx),
+      # exactly per uv.lock. In your APPLICATION repo: pip install hopcheck instead.
       - run: uv sync --frozen
 
       # Deterministic gate — no judge on the runner (no Ollama there).
-      # Semantic checks run locally/nightly against Ollama.
       - run: uv run hopcheck run --baseline baseline.json --no-judge --junit hopcheck.xml
 
       - uses: actions/upload-artifact@v4
