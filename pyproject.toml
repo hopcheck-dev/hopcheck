@@ -1,6 +1,6 @@
 [project]
 name = "hopcheck"
-version = "0.1.1"
+version = "0.1.2"
 description = "Graph-native regression testing for GraphRAG: citation validity, multi-hop path coverage, entity resolution."
 readme = "README.md"
 requires-python = ">=3.10"
